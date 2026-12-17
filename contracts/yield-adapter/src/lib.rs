@@ -81,6 +81,10 @@ impl YieldAdapter {
         admin::set_admin(&env, new_admin)
     }
 
+    pub fn transfer_admin(env: Env, caller: Address, new_admin: Address) -> Result<(), Error> {
+        admin::transfer_admin(&env, caller, new_admin)
+    }
+
     pub fn set_treasury(env: Env, caller: Address, new_treasury: Address) -> Result<(), Error> {
         admin::set_treasury(&env, caller, new_treasury)
     }
