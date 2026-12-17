@@ -44,6 +44,8 @@
 //! acts for. [`mint`] authorizes the caller (`minter` or `admin`), so an
 //! arbitrary user cannot mint boost NFTs to themselves.
 
+pub mod transfer_restrict;
+
 use soroban_sdk::{contract, contracterror, contractimpl, contracttype, Address, Env, Vec};
 
 // ---------------------------------------------------------------------------
@@ -131,6 +133,8 @@ pub enum Error {
     NotFound = 4,
     /// A `u64` counter would overflow.
     Overflow = 5,
+    /// Restriction end time is not in the future.
+    InvalidRestriction = 6,
 }
 
 // ---------------------------------------------------------------------------
@@ -421,6 +425,49 @@ impl BoostNft {
     /// Total number of tokens minted (the next id minus one).
     pub fn total_supply(env: Env) -> u64 {
         env.storage().instance().get(&DataKey::NextTokenId).unwrap_or(0)
+    }
+
+    /// Lock `token_id` against transfer until `locked_until` (a future
+    /// ledger timestamp). Admin only.
+    ///
+    /// Errors: `NotInitialized`, `Unauthorized`, `NotFound`,
+    /// `InvalidRestriction`.
+    pub fn set_transfer_restriction(
+        env: Env,
+        caller: Address,
+        token_id: u64,
+        locked_until: u64,
+    ) -> Result<(), Error> {
+        extend_instance_ttl(&env);
+        let admin = get_admin(&env).ok_or(Error::NotInitialized)?;
+        caller.require_auth();
+        if caller != admin {
+            return Err(Error::Unauthorized);
+        }
+        if !env.storage().persistent().has(&DataKey::Token(token_id)) {
+            return Err(Error::NotFound);
+        }
+        transfer_restrict::write_lock(&env, token_id, locked_until)?;
+        env.events().publish(
+            (transfer_restrict::TOPIC_RESTRICTION_SET, token_id),
+            (locked_until, env.ledger().timestamp()),
+        );
+        Ok(())
+    }
+
+    /// Whether `token_id` is currently transferable. Emits `TransferChecked`.
+    ///
+    /// Errors: `NotFound` if the token does not exist.
+    pub fn check_transfer(env: Env, token_id: u64) -> Result<bool, Error> {
+        if !env.storage().persistent().has(&DataKey::Token(token_id)) {
+            return Err(Error::NotFound);
+        }
+        let allowed = transfer_restrict::is_transferable(&env, token_id);
+        env.events().publish(
+            (transfer_restrict::TOPIC_TRANSFER_CHECKED, token_id),
+            (allowed, env.ledger().timestamp()),
+        );
+        Ok(allowed)
     }
 }
 
