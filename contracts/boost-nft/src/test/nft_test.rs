@@ -357,3 +357,38 @@ fn token_unknown_rejected() {
     let result = client.try_token(&999);
     assert_eq!(result, Err(Ok(Error::NotFound)));
 }
+
+// ---------------------------------------------------------------------------
+// ownership invariants (groundwork for lock period, #795)
+// ---------------------------------------------------------------------------
+
+/// Once a token has been transferred away, its previous owner loses all
+/// control over it: a second transfer attempt by the old owner is rejected and
+/// the new owner can still move the token. Any owner-gated action built on
+/// top of `owner_of` (such as locking a token) depends on this invariant.
+#[test]
+fn transfer_by_previous_owner_rejected_after_transfer() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let admin = Address::generate(&env);
+    let minter = Address::generate(&env);
+    let client = init(&env, &admin, &minter);
+
+    let original = Address::generate(&env);
+    let new_owner = Address::generate(&env);
+    let token_id = client.mint(&minter, &original, &Tier::Silver, &100_000_000);
+
+    client.transfer(&original, &new_owner, &token_id);
+
+    // The previous owner can no longer move the token.
+    let result = client.try_transfer(&original, &Address::generate(&env), &token_id);
+    assert_eq!(result, Err(Ok(Error::Unauthorized)));
+    assert_eq!(client.owner_of(&token_id), new_owner);
+    assert_eq!(client.tokens_of(&original), ids(&env, &[]));
+
+    // The current owner still can, e.g. sending it back.
+    client.transfer(&new_owner, &original, &token_id);
+    assert_eq!(client.owner_of(&token_id), original);
+    assert_eq!(client.tokens_of(&new_owner), ids(&env, &[]));
+    assert_eq!(client.tokens_of(&original), ids(&env, &[token_id]));
+}
