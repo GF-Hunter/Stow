@@ -392,3 +392,45 @@ fn transfer_by_previous_owner_rejected_after_transfer() {
     assert_eq!(client.tokens_of(&new_owner), ids(&env, &[]));
     assert_eq!(client.tokens_of(&original), ids(&env, &[token_id]));
 }
+
+// ---------------------------------------------------------------------------
+// holder boost entitlement (groundwork for reward claim, #796)
+// ---------------------------------------------------------------------------
+
+/// Sum the tier boosts of every token `owner` currently holds, the same way
+/// an off-chain integrator (or a future reward accrual) would derive a
+/// holder's entitlement from this contract's public queries.
+fn held_boost_bps(client: &BoostNftClient, owner: &Address) -> u32 {
+    client
+        .tokens_of(owner)
+        .iter()
+        .map(|id| client.tier_of(&id).boost_bps())
+        .sum()
+}
+
+/// Boosts stack across every token a holder owns and move with the token on
+/// transfer, so a holder's entitlement is always derived from current
+/// holdings rather than from who originally earned the token.
+#[test]
+fn held_boost_stacks_and_follows_transfers() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let admin = Address::generate(&env);
+    let minter = Address::generate(&env);
+    let client = init(&env, &admin, &minter);
+
+    let holder = Address::generate(&env);
+    let other = Address::generate(&env);
+    client.mint(&minter, &holder, &Tier::Bronze, &10_000_000);
+    client.mint(&minter, &holder, &Tier::Silver, &100_000_000);
+    let gold = client.mint(&minter, &holder, &Tier::Gold, &1_000_000_000);
+
+    // 50 + 150 + 300
+    assert_eq!(held_boost_bps(&client, &holder), 500);
+    assert_eq!(held_boost_bps(&client, &other), 0);
+
+    client.transfer(&holder, &other, &gold);
+
+    assert_eq!(held_boost_bps(&client, &holder), 200);
+    assert_eq!(held_boost_bps(&client, &other), 300);
+}
