@@ -44,6 +44,8 @@
 //! acts for. [`mint`] authorizes the caller (`minter` or `admin`), so an
 //! arbitrary user cannot mint boost NFTs to themselves.
 
+pub mod mint_cap;
+
 use soroban_sdk::{contract, contracterror, contractimpl, contracttype, Address, Env, Vec};
 
 // ---------------------------------------------------------------------------
@@ -131,6 +133,10 @@ pub enum Error {
     NotFound = 4,
     /// A `u64` counter would overflow.
     Overflow = 5,
+    /// Mint cap is zero or below the current supply.
+    InvalidMintCap = 6,
+    /// No mint cap has been configured.
+    MintCapNotSet = 7,
 }
 
 // ---------------------------------------------------------------------------
@@ -421,6 +427,41 @@ impl BoostNft {
     /// Total number of tokens minted (the next id minus one).
     pub fn total_supply(env: Env) -> u64 {
         env.storage().instance().get(&DataKey::NextTokenId).unwrap_or(0)
+    }
+
+    /// Set the maximum total supply. Admin only. The cap must be non-zero
+    /// and not below the current supply.
+    ///
+    /// Errors: `NotInitialized`, `Unauthorized`, `InvalidMintCap`.
+    pub fn set_mint_cap(env: Env, caller: Address, cap: u64) -> Result<(), Error> {
+        extend_instance_ttl(&env);
+        let admin = get_admin(&env).ok_or(Error::NotInitialized)?;
+        caller.require_auth();
+        if caller != admin {
+            return Err(Error::Unauthorized);
+        }
+        let supply: u64 = env.storage().instance().get(&DataKey::NextTokenId).unwrap_or(0);
+        mint_cap::write_cap(&env, cap, supply)?;
+        env.events()
+            .publish((mint_cap::TOPIC_MINT_CAP_SET,), (cap, env.ledger().timestamp()));
+        Ok(())
+    }
+
+    /// Whether the mint cap has been reached (supply >= cap). Emits
+    /// `MintCapReached` when it has.
+    ///
+    /// Errors: `MintCapNotSet` if no cap was configured.
+    pub fn check_mint_cap(env: Env) -> Result<bool, Error> {
+        let cap = mint_cap::read_cap(&env).ok_or(Error::MintCapNotSet)?;
+        let supply: u64 = env.storage().instance().get(&DataKey::NextTokenId).unwrap_or(0);
+        let reached = supply >= cap;
+        if reached {
+            env.events().publish(
+                (mint_cap::TOPIC_MINT_CAP_REACHED,),
+                (cap, supply, env.ledger().timestamp()),
+            );
+        }
+        Ok(reached)
     }
 }
 
