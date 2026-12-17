@@ -37,6 +37,7 @@ pub mod interest_tiers;
 mod limits;
 mod locked;
 mod multisig;
+mod pause;
 mod profit_share;
 mod recurring;
 pub mod rewards;
@@ -99,23 +100,23 @@ impl SavingsVault {
     /// Pause or unpause the vault. Admin-only. While paused, mutating
     /// entrypoints reject with `Error::Paused`; reads remain available.
     pub fn set_paused(env: Env, caller: Address, paused: bool) -> Result<(), Error> {
-        admin::set_paused(&env, caller, paused)
+        pause::set_paused(&env, caller, paused)
     }
 
     /// Pause the vault. Admin-only. Blocks deposits and withdrawals until
     /// `unpause` is called; emergency withdrawals remain available. Emits a
     /// `paused` event.
     pub fn pause(env: Env, caller: Address) -> Result<(), Error> {
-        admin::pause(&env, caller)
+        pause::pause(&env, caller)
     }
 
     /// Unpause the vault. Admin-only. Emits an `unpaused` event.
     pub fn unpause(env: Env, caller: Address) -> Result<(), Error> {
-        admin::unpause(&env, caller)
+        pause::unpause(&env, caller)
     }
 
     pub fn is_paused(env: Env) -> bool {
-        admin::is_paused(&env)
+        pause::is_paused(&env)
     }
 
     /// Per-account deposit cap, in token stroops. `0` means unlimited.
