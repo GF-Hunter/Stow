@@ -940,4 +940,13 @@ pub enum DataKey {
     /// Durability: persistent — one entry per owner. TTL: bumped on every
     /// read/write via `extend_persistent_ttl`.
     Inheritance(Address),
+
+    // --- Withdrawal address whitelist ---
+    /// The global list of addresses approved to receive withdrawals, stored
+    /// as a single `Vec<Address>`. Absent means the whitelist is empty.
+    ///
+    /// Durability: instance — a small, admin-managed singleton collection
+    /// (bounded by [`crate::withdraw_whitelist::MAX_WHITELIST_SIZE`]) read on
+    /// withdrawal checks. TTL: bumped alongside the rest of instance storage.
+    WithdrawWhitelist,
 }
