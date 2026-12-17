@@ -416,3 +416,16 @@ fn transfer_back_to_original_owner_restores_lists() {
     assert_eq!(client.tokens_of(&b), ids(&env, &[]));
     assert_eq!(client.total_supply(), 1);
 }
+
+#[test]
+fn queries_before_initialize() {
+    let env = Env::default();
+    let client = setup(&env);
+
+    assert_eq!(client.try_admin(), Err(Ok(Error::NotInitialized)));
+    assert_eq!(client.try_minter(), Err(Ok(Error::NotInitialized)));
+    assert_eq!(client.total_supply(), 0);
+    let nobody = Address::generate(&env);
+    assert_eq!(client.balance_of(&nobody), 0);
+    assert_eq!(client.tokens_of(&nobody), ids(&env, &[]));
+}
