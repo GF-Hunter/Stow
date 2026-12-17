@@ -357,3 +357,26 @@ fn token_unknown_rejected() {
     let result = client.try_token(&999);
     assert_eq!(result, Err(Ok(Error::NotFound)));
 }
+
+#[test]
+fn set_admin_rotation_transfers_mint_rights() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let admin = Address::generate(&env);
+    let minter = Address::generate(&env);
+    let client = init(&env, &admin, &minter);
+
+    let new_admin = Address::generate(&env);
+    client.set_admin(&admin, &new_admin);
+
+    // The rotated-out admin can no longer mint or rotate.
+    let owner = Address::generate(&env);
+    let result = client.try_mint(&admin, &owner, &Tier::Bronze, &10_000_000);
+    assert_eq!(result, Err(Ok(Error::Unauthorized)));
+    let result = client.try_set_admin(&admin, &admin);
+    assert_eq!(result, Err(Ok(Error::Unauthorized)));
+
+    // The new admin can.
+    let id = client.mint(&new_admin, &owner, &Tier::Bronze, &10_000_000);
+    assert_eq!(client.owner_of(&id), owner);
+}
