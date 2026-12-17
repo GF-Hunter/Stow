@@ -477,3 +477,32 @@ fn total_supply_tracks_mints_only() {
     assert_eq!(id3, 3);
     assert_eq!(client.total_supply(), 3);
 }
+
+// ---------------------------------------------------------------------------
+// unknown-token lookups (groundwork for marketplace listing, #798)
+// ---------------------------------------------------------------------------
+
+/// Every per-token query rejects an id that was never minted with
+/// `NotFound`, including id 0 (ids start at 1) and the id one past the
+/// current supply. A marketplace listing must be able to rely on these
+/// lookups to refuse listing tokens that do not exist.
+#[test]
+fn per_token_queries_reject_unknown_ids() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let admin = Address::generate(&env);
+    let minter = Address::generate(&env);
+    let client = init(&env, &admin, &minter);
+
+    let owner = Address::generate(&env);
+    let minted = client.mint(&minter, &owner, &Tier::Bronze, &10_000_000);
+
+    for unknown in [0u64, minted + 1, u64::MAX] {
+        assert_eq!(client.try_owner_of(&unknown), Err(Ok(Error::NotFound)));
+        assert_eq!(client.try_tier_of(&unknown), Err(Ok(Error::NotFound)));
+        assert_eq!(client.try_token(&unknown).err(), Some(Ok(Error::NotFound)));
+    }
+
+    // The minted token is still resolvable.
+    assert_eq!(client.owner_of(&minted), owner);
+}
