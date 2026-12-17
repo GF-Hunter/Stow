@@ -394,3 +394,25 @@ fn minter_cannot_rotate_admin() {
     assert_eq!(client.admin(), admin);
     assert_eq!(client.minter(), minter);
 }
+
+#[test]
+fn transfer_back_to_original_owner_restores_lists() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let admin = Address::generate(&env);
+    let minter = Address::generate(&env);
+    let client = init(&env, &admin, &minter);
+
+    let a = Address::generate(&env);
+    let b = Address::generate(&env);
+    let id = client.mint(&minter, &a, &Tier::Gold, &1_000_000_000);
+
+    client.transfer(&a, &b, &id);
+    client.transfer(&b, &a, &id);
+
+    assert_eq!(client.owner_of(&id), a);
+    assert_eq!(client.tokens_of(&a), ids(&env, &[id]));
+    assert_eq!(client.balance_of(&b), 0);
+    assert_eq!(client.tokens_of(&b), ids(&env, &[]));
+    assert_eq!(client.total_supply(), 1);
+}
