@@ -35,6 +35,7 @@ mod error;
 mod events;
 mod fees;
 mod harvest;
+mod risk_tier;
 mod storage;
 mod strategy;
 mod types;
@@ -150,6 +151,21 @@ impl YieldAdapter {
         cap: i128,
     ) -> Result<(), Error> {
         strategy::set_strategy_deposit_cap(&env, caller, strategy_id, cap)
+    }
+
+    /// Set the risk tier (1 = lowest risk) of a registered strategy. Admin only.
+    pub fn set_risk_tier(
+        env: Env,
+        caller: Address,
+        strategy_id: u64,
+        tier: u32,
+    ) -> Result<(), Error> {
+        risk_tier::set_risk_tier(&env, caller, strategy_id, tier)
+    }
+
+    /// Risk tier of a strategy (0 if never set). Emits `risk_tier_queried`.
+    pub fn get_risk_tier(env: Env, strategy_id: u64) -> Result<u32, Error> {
+        risk_tier::get_risk_tier(&env, strategy_id)
     }
 
     pub fn get_strategy(env: Env, strategy_id: u64) -> Result<StrategyInfo, Error> {

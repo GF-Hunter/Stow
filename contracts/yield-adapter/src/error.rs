@@ -30,6 +30,8 @@ pub enum Error {
     // --- lifecycle (admin) ---
     /// The contract is paused; mutating entrypoints are rejected.
     Paused = 15,
+    /// The risk tier is outside `1..=risk_tier::MAX_RISK_TIER`.
+    InvalidRiskTier = 17,
 
     // --- strategy ---
     /// The referenced strategy is not registered.
