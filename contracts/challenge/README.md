@@ -9,9 +9,11 @@ the penalties taken from unsuccessful participants' stakes.
 ## Layout
 
 - `src/lib.rs` — the `ChallengeContract` entrypoints and payout logic
+- `src/deadline.rs` — join deadline configuration and enforcement
 - `src/reward_split.rs` — reward pool split configuration and distribution
-- `src/types.rs` — `ChallengeConfig`, `Challenge`, `Participant`, `RewardSplit`, `Error`, storage keys
+- `src/types.rs` — `ChallengeConfig`, `Challenge`, `Participant`, `RewardSplit`, `JoinDeadline`, `Error`, storage keys
 - `src/test/challenge_test.rs` — contract tests
+- `src/test/deadline_test.rs` — join deadline tests
 - `src/test/reward_split_test.rs` — reward pool split tests
 
 ## Build & test
@@ -40,6 +42,9 @@ cargo build --target wasm32-unknown-unknown --release
 | `configure_split(creator, challenge_id, recipients, shares_bps)` | Creator auth. Earmarks the prize pool for the recipients; shares are bps summing to 10 000. Emits `SplitConfigured`. |
 | `distribute_rewards(caller, challenge_id) -> i128` | Anyone, after the deadline. Pays the remaining pool to the split's recipients; the last one also gets the rounding remainder. Emits `RewardsDistributed`. |
 | `get_reward_split(challenge_id) -> Option<RewardSplit>` | Read. |
+| `set_join_deadline(creator, challenge_id, deadline)` | Creator auth. Closes joins from the timestamp (which must be inside the join window); deposits stay open until the challenge deadline. Re-settable until it takes effect. Emits `DeadlineSet`. |
+| `check_deadline(challenge_id) -> JoinDeadline` | Read; also completes (enforces) the deadline the first time it is observed at or past its timestamp. Emits `DeadlineEnforced`. |
+| `get_join_deadline(challenge_id) -> Option<JoinDeadline>` | Read. |
 | `get_challenge`, `get_participant`, `get_participants`, `is_on_track` | Reads.          |
 
 ## Payouts
@@ -73,3 +78,10 @@ challenge id for filtering:
 |----------------------|---------------------------------|---------------------------------------------------------|
 | `SplitConfigured`    | `(SplitConfigured, id)`         | `(id, creator, recipients, shares_bps, timestamp)`      |
 | `RewardsDistributed` | `(RewardsDistributed, id)`      | `(id, caller, pool, recipients, shares_bps, timestamp)` |
+
+Join-deadline events follow the same pattern:
+
+| Topic              | Topics                     | Data                                   |
+|--------------------|----------------------------|----------------------------------------|
+| `DeadlineSet`      | `(DeadlineSet, id)`        | `(id, creator, deadline, timestamp)`   |
+| `DeadlineEnforced` | `(DeadlineEnforced, id)`   | `(id, deadline, timestamp)`            |

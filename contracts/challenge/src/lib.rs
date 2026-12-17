@@ -37,13 +37,29 @@
 //! [`ChallengeContract::distribute_rewards`] then pays the whole remaining
 //! pool to the recipients after the deadline. Both entrypoints emit their
 //! `SplitConfigured` and `RewardsDistributed` events.
+//!
+//! # Join deadline
+//!
+//! The creator can close joins earlier than the challenge deadline:
+//! [`ChallengeContract::set_join_deadline`] records a timestamp inside the
+//! join window in persistent storage, and [`ChallengeContract::check_deadline`]
+//! reads the deadline back, completing (enforcing) it the first time it is
+//! observed at or past its timestamp. While a join deadline is in force,
+//! [`ChallengeContract::join`] rejects new participants after it even though
+//! deposits stay open until the challenge's own deadline. The entrypoints emit
+//! `DeadlineSet` and `DeadlineEnforced`.
 
+mod deadline;
 mod reward_split;
 mod types;
 
 #[cfg(test)]
 #[path = "test/challenge_test.rs"]
 mod challenge_test;
+
+#[cfg(test)]
+#[path = "test/deadline_test.rs"]
+mod deadline_test;
 
 #[cfg(test)]
 #[path = "test/reward_split_test.rs"]
@@ -53,8 +69,8 @@ use soroban_sdk::{contract, contractimpl, symbol_short, token, Address, Env, Vec
 
 pub use crate::reward_split::{MAX_SPLIT_RECIPIENTS, TOTAL_SHARE_BPS};
 pub use crate::types::{
-    Challenge, ChallengeConfig, ChallengeKind, ChallengeStatus, DataKey, Error, Participant,
-    RewardSplit,
+    Challenge, ChallengeConfig, ChallengeKind, ChallengeStatus, DataKey, Error, JoinDeadline,
+    Participant, RewardSplit,
 };
 
 /// Most participants a single challenge can hold. Settlement walks the
@@ -172,6 +188,11 @@ impl ChallengeContract {
         let mut challenge = load_challenge(&env, challenge_id)?;
         let now = env.ledger().timestamp();
         if challenge.status != ChallengeStatus::Open || now >= challenge.config.deadline {
+            return Err(Error::ChallengeEnded);
+        }
+        // A configured join deadline closes the roster earlier than the
+        // challenge's own deadline; deposits stay open until that one.
+        if deadline::joins_closed(&env, challenge_id) {
             return Err(Error::ChallengeEnded);
         }
         if load_participant(&env, challenge_id, participant.clone()).is_some() {
@@ -396,6 +417,46 @@ impl ChallengeContract {
     /// Read a challenge's reward split, if one is configured.
     pub fn get_reward_split(env: Env, challenge_id: u64) -> Option<RewardSplit> {
         reward_split::get(&env, challenge_id)
+    }
+
+    /// Close a challenge's join window earlier than its deadline: from the
+    /// given timestamp new participants can no longer join, while deposits
+    /// stay open until the challenge's own deadline. Creator-only; see
+    /// [`deadline`]. Re-settable until the deadline takes effect. Emits
+    /// `DeadlineSet`.
+    ///
+    /// # Errors
+    /// - [`Error::NotFound`]                if the challenge does not exist.
+    /// - [`Error::Unauthorized`]            if `creator` did not create it.
+    /// - [`Error::ChallengeClosed`]         if the challenge is fully settled.
+    /// - [`Error::DeadlineAlreadyEnforced`] if the join deadline already took effect.
+    /// - [`Error::InvalidTimestamp`]        if `deadline` is not in the future.
+    /// - [`Error::InvalidParameters`]       if `deadline` is past the challenge's
+    ///   own deadline.
+    pub fn set_join_deadline(
+        env: Env,
+        creator: Address,
+        challenge_id: u64,
+        deadline: u64,
+    ) -> Result<(), Error> {
+        deadline::set(&env, creator, challenge_id, deadline)
+    }
+
+    /// Read a challenge's join deadline, completing it if its timestamp has
+    /// passed: that first observation marks it enforced and emits
+    /// `DeadlineEnforced`; later calls only read the state back. Returns the
+    /// stored [`JoinDeadline`] record.
+    ///
+    /// # Errors
+    /// - [`Error::NotFound`]        if the challenge does not exist.
+    /// - [`Error::DeadlineNotSet`]  if no join deadline was configured.
+    pub fn check_deadline(env: Env, challenge_id: u64) -> Result<JoinDeadline, Error> {
+        deadline::check(&env, challenge_id)
+    }
+
+    /// Read a challenge's join deadline, if one is configured.
+    pub fn get_join_deadline(env: Env, challenge_id: u64) -> Option<JoinDeadline> {
+        deadline::get(&env, challenge_id)
     }
 
     /// Read a challenge.

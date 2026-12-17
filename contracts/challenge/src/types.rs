@@ -42,6 +42,10 @@ pub enum Error {
     SplitAlreadyDistributed = 15,
     /// The challenge is fully settled; its reward pool is gone.
     ChallengeClosed = 16,
+    /// The join deadline has already taken effect; it can no longer be set.
+    DeadlineAlreadyEnforced = 17,
+    /// No join deadline has been configured for the challenge.
+    DeadlineNotSet = 18,
 }
 
 /// How a participant's success is measured. The unit of
@@ -180,6 +184,26 @@ pub struct RewardSplit {
     pub total_paid: i128,
 }
 
+/// A challenge's join deadline: the timestamp after which new participants
+/// may no longer join, earlier than the challenge's own deadline.
+///
+/// Stored under [`DataKey::JoinDeadline`] in persistent storage once the
+/// challenge creator has configured it; mutated in place when it is enforced.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct JoinDeadline {
+    /// The challenge whose join window this deadline closes.
+    pub challenge_id: u64,
+    /// Ledger timestamp after which joins are rejected.
+    pub deadline: u64,
+    /// Ledger timestamp of the latest (re)configuration.
+    pub set_at: u64,
+    /// Whether the deadline has taken effect (joins are closed for good).
+    pub enforced: bool,
+    /// Ledger timestamp of the enforcement; `0` while not enforced.
+    pub enforced_at: u64,
+}
+
 /// Storage keys.
 #[contracttype]
 #[derive(Clone)]
@@ -194,4 +218,6 @@ pub enum DataKey {
     Participant(u64, Address),
     /// [`RewardSplit`] by challenge id (persistent).
     RewardSplit(u64),
+    /// [`JoinDeadline`] by challenge id (persistent).
+    JoinDeadline(u64),
 }
