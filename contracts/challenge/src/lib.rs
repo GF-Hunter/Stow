@@ -27,17 +27,34 @@
 //!
 //! If nobody succeeds, or fewer than `min_participants` joined, no penalty is
 //! taken and everyone gets their stake and savings back.
+//!
+//! # Reward pool split
+//!
+//! The creator can earmark the prize pool for chosen recipients instead of
+//! the winners: [`ChallengeContract::configure_split`] records a share list
+//! (basis points summing to 10 000) in persistent storage, and while it is in
+//! force settlement returns stakes and savings only, reserving the pool.
+//! [`ChallengeContract::distribute_rewards`] then pays the whole remaining
+//! pool to the recipients after the deadline. Both entrypoints emit their
+//! `SplitConfigured` and `RewardsDistributed` events.
 
+mod reward_split;
 mod types;
 
 #[cfg(test)]
 #[path = "test/challenge_test.rs"]
 mod challenge_test;
 
+#[cfg(test)]
+#[path = "test/reward_split_test.rs"]
+mod reward_split_test;
+
 use soroban_sdk::{contract, contractimpl, symbol_short, token, Address, Env, Vec};
 
+pub use crate::reward_split::{MAX_SPLIT_RECIPIENTS, TOTAL_SHARE_BPS};
 pub use crate::types::{
     Challenge, ChallengeConfig, ChallengeKind, ChallengeStatus, DataKey, Error, Participant,
+    RewardSplit,
 };
 
 /// Most participants a single challenge can hold. Settlement walks the
@@ -256,7 +273,9 @@ impl ChallengeContract {
     }
 
     /// Settle one participant after the deadline and pay them out. Anyone can
-    /// call this; funds only ever go to the participant.
+    /// call this; funds only ever go to the participant. While a reward split
+    /// is configured, winners settle without a prize share — the pool stays
+    /// reserved for [`ChallengeContract::distribute_rewards`].
     ///
     /// Returns the amount paid.
     ///
@@ -282,11 +301,13 @@ impl ChallengeContract {
             finalize(&env, &mut challenge)?;
         }
 
+        // A configured reward split reserves the whole prize pool for
+        // `distribute_rewards`, so winners settle without a prize share.
+        let split_reserved = reward_split::is_configured(&env, challenge_id);
+
         let base = p.stake.checked_add(p.saved).ok_or(Error::Overflow)?;
         let won = challenge.winners > 0 && is_successful(&challenge.config, &p)?;
-        let payout = if challenge.winners == 0 {
-            base
-        } else if won {
+        let payout = if won && challenge.winners > 0 && !split_reserved {
             challenge.winners_settled += 1;
             let prize = if challenge.winners_settled == challenge.winners {
                 challenge.prize_pool - challenge.prize_paid
@@ -298,9 +319,11 @@ impl ChallengeContract {
                 .checked_add(prize)
                 .ok_or(Error::Overflow)?;
             base.checked_add(prize).ok_or(Error::Overflow)?
-        } else {
+        } else if !won && challenge.winners > 0 {
             base.checked_sub(penalty(&challenge.config, p.stake)?)
                 .ok_or(Error::Overflow)?
+        } else {
+            base
         };
 
         p.settled = true;
@@ -331,6 +354,48 @@ impl ChallengeContract {
             );
         }
         Ok(payout)
+    }
+
+    /// Configure the reward pool split for a challenge: the prize pool is
+    /// earmarked for `recipients`, split by the parallel `shares_bps` (basis
+    /// points summing to exactly 10 000), instead of being shared by the
+    /// winners at settlement. Creator-only; see [`reward_split`]. Emits
+    /// `SplitConfigured`.
+    ///
+    /// # Errors
+    /// - [`Error::NotFound`]                if the challenge does not exist.
+    /// - [`Error::Unauthorized`]            if `creator` did not create it.
+    /// - [`Error::ChallengeClosed`]         if the challenge is fully settled.
+    /// - [`Error::SplitAlreadyDistributed`] if the pool was already paid out.
+    /// - [`Error::InvalidSplit`]            if the share list is malformed.
+    pub fn configure_split(
+        env: Env,
+        creator: Address,
+        challenge_id: u64,
+        recipients: Vec<Address>,
+        shares_bps: Vec<u32>,
+    ) -> Result<(), Error> {
+        reward_split::configure(&env, creator, challenge_id, recipients, shares_bps)
+    }
+
+    /// Pay the challenge's remaining reward pool to the split's recipients.
+    /// Permissionless after the deadline; funds go only to the recorded
+    /// recipients, the last of which also receives the rounding remainder.
+    /// Returns the total paid. Emits `RewardsDistributed`.
+    ///
+    /// # Errors
+    /// - [`Error::NotFound`]                if the challenge does not exist.
+    /// - [`Error::ChallengeNotEnded`]       if the deadline has not passed.
+    /// - [`Error::SplitNotConfigured`]      if no split was configured.
+    /// - [`Error::SplitAlreadyDistributed`] if the pool was already paid out.
+    /// - [`Error::Overflow`]                on arithmetic overflow.
+    pub fn distribute_rewards(env: Env, caller: Address, challenge_id: u64) -> Result<i128, Error> {
+        reward_split::distribute(&env, caller, challenge_id)
+    }
+
+    /// Read a challenge's reward split, if one is configured.
+    pub fn get_reward_split(env: Env, challenge_id: u64) -> Option<RewardSplit> {
+        reward_split::get(&env, challenge_id)
     }
 
     /// Read a challenge.
@@ -374,9 +439,7 @@ fn is_successful(config: &ChallengeConfig, p: &Participant) -> Result<bool, Erro
             }
             // (saved - first) / first >= target / 10_000, cross-multiplied.
             let growth = p.saved - p.first_deposit;
-            let lhs = growth
-                .checked_mul(BPS_DENOMINATOR)
-                .ok_or(Error::Overflow)?;
+            let lhs = growth.checked_mul(BPS_DENOMINATOR).ok_or(Error::Overflow)?;
             let rhs = config
                 .target
                 .checked_mul(p.first_deposit)
@@ -434,9 +497,11 @@ fn extend_instance_ttl(env: &Env) {
 }
 
 fn bump(env: &Env, key: &DataKey) {
-    env.storage()
-        .persistent()
-        .extend_ttl(key, PERSISTENT_LIFETIME_THRESHOLD, PERSISTENT_BUMP_AMOUNT);
+    env.storage().persistent().extend_ttl(
+        key,
+        PERSISTENT_LIFETIME_THRESHOLD,
+        PERSISTENT_BUMP_AMOUNT,
+    );
 }
 
 fn load_participant(env: &Env, challenge_id: u64, address: Address) -> Option<Participant> {
