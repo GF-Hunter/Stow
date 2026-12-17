@@ -434,3 +434,46 @@ fn held_boost_stacks_and_follows_transfers() {
     assert_eq!(held_boost_bps(&client, &holder), 200);
     assert_eq!(held_boost_bps(&client, &other), 300);
 }
+
+// ---------------------------------------------------------------------------
+// supply tracking (#797)
+// ---------------------------------------------------------------------------
+
+/// `total_supply` counts tokens ever minted: it reads 0 before
+/// initialization, is not incremented by rejected mints, and is unchanged by
+/// transfers (which move tokens but never create or destroy them).
+#[test]
+fn total_supply_tracks_mints_only() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let client = setup(&env);
+    assert_eq!(client.total_supply(), 0);
+
+    let admin = Address::generate(&env);
+    let minter = Address::generate(&env);
+    client.initialize(&admin, &minter);
+    assert_eq!(client.total_supply(), 0);
+
+    let a = Address::generate(&env);
+    let b = Address::generate(&env);
+    let id1 = client.mint(&minter, &a, &Tier::Bronze, &10_000_000);
+    client.mint(&admin, &b, &Tier::Gold, &1_000_000_000);
+    assert_eq!(client.total_supply(), 2);
+
+    // A rejected mint does not consume an id or change the supply.
+    let attacker = Address::generate(&env);
+    let result = client.try_mint(&attacker, &attacker, &Tier::Gold, &1_000_000_000);
+    assert_eq!(result, Err(Ok(Error::Unauthorized)));
+    assert_eq!(client.total_supply(), 2);
+
+    // Transfers leave the supply untouched.
+    client.transfer(&a, &b, &id1);
+    assert_eq!(client.total_supply(), 2);
+    assert_eq!(client.balance_of(&a) + client.balance_of(&b), 2);
+
+    // The next mint continues from the supply counter.
+    let id3 = client.mint(&minter, &a, &Tier::Silver, &100_000_000);
+    assert_eq!(id3, 3);
+    assert_eq!(client.total_supply(), 3);
+}
