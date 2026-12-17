@@ -380,3 +380,17 @@ fn set_admin_rotation_transfers_mint_rights() {
     let id = client.mint(&new_admin, &owner, &Tier::Bronze, &10_000_000);
     assert_eq!(client.owner_of(&id), owner);
 }
+
+#[test]
+fn minter_cannot_rotate_admin() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let admin = Address::generate(&env);
+    let minter = Address::generate(&env);
+    let client = init(&env, &admin, &minter);
+
+    let result = client.try_set_admin(&minter, &minter);
+    assert_eq!(result, Err(Ok(Error::Unauthorized)));
+    assert_eq!(client.admin(), admin);
+    assert_eq!(client.minter(), minter);
+}
