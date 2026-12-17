@@ -48,6 +48,7 @@ mod timelock;
 mod types;
 pub mod upgrade;
 mod voting;
+mod withdraw_whitelist;
 
 #[cfg(test)]
 mod test;
@@ -64,6 +65,10 @@ mod collateral_test;
 #[cfg(test)]
 #[path = "test/profit_share_test.rs"]
 mod profit_share_test;
+
+#[cfg(test)]
+#[path = "test/withdraw_whitelist_test.rs"]
+mod withdraw_whitelist_test;
 
 use soroban_sdk::{contract, contractimpl, Address, BytesN, Env, Map, String, Vec};
 
@@ -1170,5 +1175,42 @@ impl SavingsVault {
     /// Read the inheritance plan for `owner`.
     pub fn get_inheritance_plan(env: Env, owner: Address) -> Result<InheritancePlan, Error> {
         inheritance::get_plan(&env, owner)
+    }
+
+    // --- withdrawal address whitelist -------------------------------------
+
+    /// Add `address` to the withdrawal-address whitelist. Admin-only.
+    ///
+    /// Rejects a duplicate (`WhitelistEntryExists`) or an attempt to exceed
+    /// the maximum whitelist size (`WhitelistFull`). Emits
+    /// `WithdrawAddressAdded`.
+    pub fn add_withdraw_address(
+        env: Env,
+        caller: Address,
+        address: Address,
+    ) -> Result<(), Error> {
+        withdraw_whitelist::add_withdraw_address(&env, caller, address)
+    }
+
+    /// Remove `address` from the withdrawal-address whitelist. Admin-only.
+    ///
+    /// Rejects with `NotFound` if the address is not whitelisted. Emits
+    /// `WithdrawAddressRemoved`.
+    pub fn remove_withdraw_address(
+        env: Env,
+        caller: Address,
+        address: Address,
+    ) -> Result<(), Error> {
+        withdraw_whitelist::remove_withdraw_address(&env, caller, address)
+    }
+
+    /// The full withdrawal-address whitelist (empty if none configured).
+    pub fn withdraw_whitelist(env: Env) -> Vec<Address> {
+        withdraw_whitelist::get_withdraw_whitelist(&env)
+    }
+
+    /// Whether `address` is on the withdrawal-address whitelist.
+    pub fn is_withdraw_whitelisted(env: Env, address: Address) -> bool {
+        withdraw_whitelist::is_withdraw_whitelisted(&env, &address)
     }
 }

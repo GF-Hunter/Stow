@@ -286,3 +286,15 @@ pub const TOPIC_INHERITANCE_PROOF_VERIFIED: &str = "InheritanceProofVerified";
 pub const TOPIC_INHERITANCE_CLAIMED: &str = "InheritanceClaimed";
 /// Emitted when the owner cancels their inheritance plan.
 pub const TOPIC_INHERITANCE_CANCELLED: &str = "InheritanceCancelled";
+
+// --- withdrawal address whitelist ---------------------------------------
+/// Emitted when an address is added to the withdrawal-address whitelist.
+///
+/// Topics: `(Symbol("WithdrawAddressAdded"), address: Address)`
+/// Data:   `(address: Address, whitelist_size: u32, timestamp: u64)`
+pub const TOPIC_WITHDRAW_ADDRESS_ADDED: &str = "WithdrawAddressAdded";
+/// Emitted when an address is removed from the withdrawal-address whitelist.
+///
+/// Topics: `(Symbol("WithdrawAddressRemoved"), address: Address)`
+/// Data:   `(address: Address, whitelist_size: u32, timestamp: u64)`
+pub const TOPIC_WITHDRAW_ADDRESS_REMOVED: &str = "WithdrawAddressRemoved";
