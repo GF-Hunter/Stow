@@ -44,7 +44,7 @@
 //! acts for. [`mint`] authorizes the caller (`minter` or `admin`), so an
 //! arbitrary user cannot mint boost NFTs to themselves.
 
-pub mod transfer_restrict;
+pub mod rarity;
 
 use soroban_sdk::{contract, contracterror, contractimpl, contracttype, Address, Env, Vec};
 
@@ -133,8 +133,8 @@ pub enum Error {
     NotFound = 4,
     /// A `u64` counter would overflow.
     Overflow = 5,
-    /// Restriction end time is not in the future.
-    InvalidRestriction = 6,
+    /// Rarity level exceeds `rarity::MAX_RARITY`.
+    InvalidRarity = 6,
 }
 
 // ---------------------------------------------------------------------------
@@ -427,47 +427,42 @@ impl BoostNft {
         env.storage().instance().get(&DataKey::NextTokenId).unwrap_or(0)
     }
 
-    /// Lock `token_id` against transfer until `locked_until` (a future
-    /// ledger timestamp). Admin only.
+    /// Set the rarity level of `token_id`. Admin or minter only; `caller`
+    /// must authorize.
     ///
-    /// Errors: `NotInitialized`, `Unauthorized`, `NotFound`,
-    /// `InvalidRestriction`.
-    pub fn set_transfer_restriction(
-        env: Env,
-        caller: Address,
-        token_id: u64,
-        locked_until: u64,
-    ) -> Result<(), Error> {
+    /// Errors: `NotInitialized`, `Unauthorized`, `NotFound`, `InvalidRarity`.
+    pub fn set_rarity(env: Env, caller: Address, token_id: u64, level: u32) -> Result<(), Error> {
         extend_instance_ttl(&env);
         let admin = get_admin(&env).ok_or(Error::NotInitialized)?;
+        let minter = get_minter(&env).ok_or(Error::NotInitialized)?;
         caller.require_auth();
-        if caller != admin {
+        if caller != minter && caller != admin {
             return Err(Error::Unauthorized);
         }
         if !env.storage().persistent().has(&DataKey::Token(token_id)) {
             return Err(Error::NotFound);
         }
-        transfer_restrict::write_lock(&env, token_id, locked_until)?;
+        rarity::write_rarity(&env, token_id, level)?;
         env.events().publish(
-            (transfer_restrict::TOPIC_RESTRICTION_SET, token_id),
-            (locked_until, env.ledger().timestamp()),
+            (rarity::TOPIC_RARITY_SET, token_id),
+            (level, env.ledger().timestamp()),
         );
         Ok(())
     }
 
-    /// Whether `token_id` is currently transferable. Emits `TransferChecked`.
+    /// The rarity level of `token_id` (0 if never set). Emits `RarityQueried`.
     ///
     /// Errors: `NotFound` if the token does not exist.
-    pub fn check_transfer(env: Env, token_id: u64) -> Result<bool, Error> {
+    pub fn get_rarity(env: Env, token_id: u64) -> Result<u32, Error> {
         if !env.storage().persistent().has(&DataKey::Token(token_id)) {
             return Err(Error::NotFound);
         }
-        let allowed = transfer_restrict::is_transferable(&env, token_id);
+        let level = rarity::read_rarity(&env, token_id);
         env.events().publish(
-            (transfer_restrict::TOPIC_TRANSFER_CHECKED, token_id),
-            (allowed, env.ledger().timestamp()),
+            (rarity::TOPIC_RARITY_QUERIED, token_id),
+            (level, env.ledger().timestamp()),
         );
-        Ok(allowed)
+        Ok(level)
     }
 }
 
