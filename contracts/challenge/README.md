@@ -10,10 +10,12 @@ the penalties taken from unsuccessful participants' stakes.
 
 - `src/lib.rs` — the `ChallengeContract` entrypoints and payout logic
 - `src/deadline.rs` — join deadline configuration and enforcement
+- `src/milestones.rs` — participant progress milestones
 - `src/reward_split.rs` — reward pool split configuration and distribution
-- `src/types.rs` — `ChallengeConfig`, `Challenge`, `Participant`, `RewardSplit`, `JoinDeadline`, `Error`, storage keys
+- `src/types.rs` — `ChallengeConfig`, `Challenge`, `Participant`, `RewardSplit`, `JoinDeadline`, `Milestone`, `Error`, storage keys
 - `src/test/challenge_test.rs` — contract tests
 - `src/test/deadline_test.rs` — join deadline tests
+- `src/test/milestones_test.rs` — progress milestone tests
 - `src/test/reward_split_test.rs` — reward pool split tests
 
 ## Build & test
@@ -45,6 +47,9 @@ cargo build --target wasm32-unknown-unknown --release
 | `set_join_deadline(creator, challenge_id, deadline)` | Creator auth. Closes joins from the timestamp (which must be inside the join window); deposits stay open until the challenge deadline. Re-settable until it takes effect. Emits `DeadlineSet`. |
 | `check_deadline(challenge_id) -> JoinDeadline` | Read; also completes (enforces) the deadline the first time it is observed at or past its timestamp. Emits `DeadlineEnforced`. |
 | `get_join_deadline(challenge_id) -> Option<JoinDeadline>` | Read. |
+| `add_milestone(participant, challenge_id, target) -> Milestone` | Participant auth. Pins (or re-pins, until completed) a savings checkpoint in stroops on the caller's own progress; live challenges only. Emits `MilestoneAdded`. |
+| `complete_milestone(caller, challenge_id, participant) -> Milestone` | Participant auth (`caller` must be `participant`). Reads the milestone back, completing it the first time the participant's savings are observed at or past its target. Emits `MilestoneCompleted`. Never moves funds. |
+| `get_milestone(challenge_id, participant) -> Option<Milestone>` | Read. |
 | `get_challenge`, `get_participant`, `get_participants`, `is_on_track` | Reads.          |
 
 ## Payouts
@@ -85,3 +90,10 @@ Join-deadline events follow the same pattern:
 |--------------------|----------------------------|----------------------------------------|
 | `DeadlineSet`      | `(DeadlineSet, id)`        | `(id, creator, deadline, timestamp)`   |
 | `DeadlineEnforced` | `(DeadlineEnforced, id)`   | `(id, deadline, timestamp)`            |
+
+Milestone events follow the same pattern:
+
+| Topic                | Topics                        | Data                                            |
+|----------------------|-------------------------------|-------------------------------------------------|
+| `MilestoneAdded`     | `(MilestoneAdded, id)`       | `(id, participant, target, timestamp)`          |
+| `MilestoneCompleted` | `(MilestoneCompleted, id)`   | `(id, participant, target, saved, timestamp)`   |

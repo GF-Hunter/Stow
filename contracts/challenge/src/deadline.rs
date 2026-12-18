@@ -25,7 +25,8 @@ use crate::{bump, extend_instance_ttl, load_challenge, ChallengeStatus};
 /// # Errors
 /// - [`Error::NotFound`]                  if the challenge does not exist.
 /// - [`Error::Unauthorized`]              if `creator` did not create the challenge.
-/// - [`Error::ChallengeClosed`]           if the challenge is fully settled.
+/// - [`Error::ChallengeClosed`]           if the challenge is fully settled
+///                                        or cancelled.
 /// - [`Error::DeadlineAlreadyEnforced`]   if the join deadline already took effect.
 /// - [`Error::InvalidTimestamp`]          if `deadline` is not in the future.
 /// - [`Error::InvalidParameters`]         if `deadline` is past the challenge's
@@ -38,9 +39,12 @@ pub fn set(env: &Env, creator: Address, challenge_id: u64, deadline: u64) -> Res
     if challenge.creator != creator {
         return Err(Error::Unauthorized);
     }
-    // A closed challenge has already refunded or paid out everything, and
-    // its join window is long gone.
-    if challenge.status == ChallengeStatus::Closed {
+    // A closed challenge has already refunded or paid out everything, a
+    // cancelled one belongs to the refund path, and either way the join
+    // window is gone.
+    if challenge.status == ChallengeStatus::Closed
+        || challenge.status == ChallengeStatus::Cancelled
+    {
         return Err(Error::ChallengeClosed);
     }
     let key = DataKey::JoinDeadline(challenge_id);

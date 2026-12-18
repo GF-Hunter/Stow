@@ -46,6 +46,16 @@ pub enum Error {
     DeadlineAlreadyEnforced = 17,
     /// No join deadline has been configured for the challenge.
     DeadlineNotSet = 18,
+    /// The challenge was already cancelled; there is nothing left to cancel.
+    ChallengeAlreadyCancelled = 19,
+    /// No refund has been initiated for the challenge.
+    RefundNotConfigured = 20,
+    /// The participant already claimed their refund.
+    RefundAlreadyClaimed = 21,
+    /// No milestone has been pinned by the participant for the challenge.
+    MilestoneNotFound = 22,
+    /// The participant's milestone was already completed.
+    MilestoneAlreadyCompleted = 23,
 }
 
 /// How a participant's success is measured. The unit of
@@ -76,6 +86,9 @@ pub enum ChallengeStatus {
     Settling,
     /// Every participant has been settled; no funds remain.
     Closed,
+    /// Cancelled by the creator before the deadline; participants claim
+    /// their stake and savings back through the refund path.
+    Cancelled,
 }
 
 /// Parameters for [`crate::ChallengeContract::create_challenge`].
@@ -152,8 +165,10 @@ pub struct Participant {
     /// Index of the last period with a deposit.
     pub last_period: u64,
     pub joined_at: u64,
+    /// Whether the participant was paid out — settled, or refunded on a
+    /// cancelled challenge.
     pub settled: bool,
-    /// Amount paid out on settlement.
+    /// Amount paid out on settlement (or on claiming a refund).
     pub payout: i128,
 }
 
@@ -204,6 +219,60 @@ pub struct JoinDeadline {
     pub enforced_at: u64,
 }
 
+/// A cancelled challenge's refund: the state created by
+/// [`crate::ChallengeContract::cancel_challenge`] and completed one claim at
+/// a time by [`crate::ChallengeContract::claim_refund`].
+///
+/// Stored under [`DataKey::Refund`] in persistent storage once the challenge
+/// creator has cancelled it; mutated in place as participants claim.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChallengeRefund {
+    /// The cancelled challenge whose funds this record refunds.
+    pub challenge_id: u64,
+    /// Ledger timestamp of the cancellation.
+    pub cancelled_at: u64,
+    /// Participants whose stake and savings the refund covers.
+    pub participant_count: u32,
+    /// Total stroops the refund covers: every stake plus every saving.
+    pub total_refund: i128,
+    /// Participants who have claimed so far.
+    pub claimed_count: u32,
+    /// Total stroops paid out by claims so far.
+    pub refunded_amount: i128,
+    /// Whether every participant has claimed.
+    pub completed: bool,
+    /// Ledger timestamp of the completing claim; `0` until then.
+    pub completed_at: u64,
+}
+
+/// A participant's progress milestone: a savings checkpoint pinned on their
+/// own progress in a challenge.
+///
+/// Stored under [`DataKey::Milestone`] in persistent storage once the
+/// participant has pinned it; mutated in place when it is completed.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct Milestone {
+    /// The challenge the milestone tracks progress in.
+    pub challenge_id: u64,
+    /// The participant whose savings the milestone watches; only they may
+    /// pin or complete it.
+    pub participant: Address,
+    /// Savings threshold, in stroops, at which the milestone completes.
+    pub target: i128,
+    /// Ledger timestamp of the latest (re)pinning.
+    pub added_at: u64,
+    /// Whether the participant's savings have been observed at or past
+    /// `target` since the milestone was pinned.
+    pub completed: bool,
+    /// Ledger timestamp of the completion; `0` while uncompleted.
+    pub completed_at: u64,
+    /// The participant's total savings when the milestone completed; `0`
+    /// while uncompleted.
+    pub saved_at_completion: i128,
+}
+
 /// Storage keys.
 #[contracttype]
 #[derive(Clone)]
@@ -220,4 +289,8 @@ pub enum DataKey {
     RewardSplit(u64),
     /// [`JoinDeadline`] by challenge id (persistent).
     JoinDeadline(u64),
+    /// [`ChallengeRefund`] by challenge id (persistent).
+    Refund(u64),
+    /// [`Milestone`] by challenge id and participant address (persistent).
+    Milestone(u64, Address),
 }
