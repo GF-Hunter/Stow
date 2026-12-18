@@ -1,6 +1,6 @@
 //! Types, error codes and storage keys for the challenge contract.
 
-use soroban_sdk::{contracterror, contracttype, Address};
+use soroban_sdk::{contracterror, contracttype, Address, Vec};
 
 /// Contract error codes.
 ///
@@ -31,6 +31,17 @@ pub enum Error {
     AlreadySettled = 10,
     /// An arithmetic operation overflowed.
     Overflow = 11,
+    /// The caller is not allowed to perform this action.
+    Unauthorized = 12,
+    /// A reward-split share list is malformed (see
+    /// [`crate::reward_split::validate`]).
+    InvalidSplit = 13,
+    /// No reward split has been configured for the challenge.
+    SplitNotConfigured = 14,
+    /// The reward split was already distributed.
+    SplitAlreadyDistributed = 15,
+    /// The challenge is fully settled; its reward pool is gone.
+    ChallengeClosed = 16,
 }
 
 /// How a participant's success is measured. The unit of
@@ -142,6 +153,33 @@ pub struct Participant {
     pub payout: i128,
 }
 
+/// A configured split of a challenge's reward pool.
+///
+/// Stored under [`DataKey::RewardSplit`] in persistent storage once the
+/// challenge creator has configured it; mutated in place when it is
+/// distributed.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct RewardSplit {
+    /// The challenge whose prize pool this split drains.
+    pub challenge_id: u64,
+    /// Recipients of the pool, in configuration order. The last recipient
+    /// also receives the rounding remainder.
+    pub recipients: Vec<Address>,
+    /// Share of the pool per recipient, in basis points; parallel to
+    /// `recipients` and summing to exactly 10 000.
+    pub shares_bps: Vec<u32>,
+    /// Ledger timestamp of the latest (re)configuration.
+    pub configured_at: u64,
+    /// Whether [`crate::ChallengeContract::distribute_rewards`] has already
+    /// paid the pool out.
+    pub distributed: bool,
+    /// Ledger timestamp of the distribution; `0` while undistributed.
+    pub distributed_at: u64,
+    /// Total stroops paid out by the distribution.
+    pub total_paid: i128,
+}
+
 /// Storage keys.
 #[contracttype]
 #[derive(Clone)]
@@ -154,4 +192,6 @@ pub enum DataKey {
     Participants(u64),
     /// [`Participant`] by challenge id and address (persistent).
     Participant(u64, Address),
+    /// [`RewardSplit`] by challenge id (persistent).
+    RewardSplit(u64),
 }
