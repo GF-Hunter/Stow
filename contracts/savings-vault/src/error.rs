@@ -115,4 +115,11 @@ pub enum Error {
     // --- Snapshot (130-139) ---
     /// No balance snapshot has been taken for this owner yet.
     SnapshotNotFound = 130,
+
+    // --- Inactivity penalty (140-149) ---
+    /// The account has been active within the configured inactivity period;
+    /// no penalty applies.
+    AccountNotInactive = 140,
+    /// No inactivity configuration has been set yet.
+    InactivityNotConfigured = 141,
 }

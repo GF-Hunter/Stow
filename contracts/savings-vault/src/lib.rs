@@ -24,6 +24,7 @@ mod flexible;
 mod goal;
 mod group;
 mod group_split;
+mod inactivity;
 mod insurance;
 mod interest;
 mod limits;
@@ -48,11 +49,15 @@ mod limits_test;
 #[path = "test/snapshot_test.rs"]
 mod snapshot_test;
 
+#[cfg(test)]
+#[path = "test/inactivity_test.rs"]
+mod inactivity_test;
+
 use soroban_sdk::{contract, contractimpl, Address, BytesN, Env, Map, String};
 
 use crate::error::Error;
 use crate::types::{
-    BalanceSnapshot, CompoundFrequency, FlexibleAccount, Goal, Group, GroupLimits, InsuranceClaimRecord, InterestAccount,
+    BalanceSnapshot, CompoundFrequency, FlexibleAccount, Goal, Group, GroupLimits, InactivityConfig, InsuranceClaimRecord, InterestAccount,
     LockedPlan, Proposal, UpgradeProposal,
 };
 
@@ -563,6 +568,49 @@ impl SavingsVault {
     /// - Emits a `snapshot_queried` event.
     pub fn get_snapshot(env: Env, owner: Address) -> Result<BalanceSnapshot, Error> {
         snapshot::get_snapshot(&env, owner)
+    }
+
+    // --- inactivity penalty (#705) ----------------------------------------
+
+    /// Configure (or update) the inactivity-penalty settings. Admin-only.
+    ///
+    /// An account that has not been touched (deposited into or withdrawn from)
+    /// for longer than `period_seconds` seconds becomes eligible for a penalty.
+    /// When [`apply_inactivity_penalty`] is called on such an account,
+    /// `penalty_bps` basis points of the balance are deducted and sent to the
+    /// penalty recipient (admin if none is set). Emits an
+    /// `inactivity_configured` event.
+    ///
+    /// - `period_seconds` must be > 0.
+    /// - `penalty_bps` must be in `[1, 10_000]`.
+    pub fn set_inactivity_period(
+        env: Env,
+        caller: Address,
+        period_seconds: u64,
+        penalty_bps: u32,
+    ) -> Result<(), Error> {
+        inactivity::set_inactivity_period(&env, caller, period_seconds, penalty_bps)
+    }
+
+    /// Return the current inactivity-penalty configuration, or `None` if
+    /// [`set_inactivity_period`] has never been called.
+    pub fn inactivity_config(env: Env) -> Option<InactivityConfig> {
+        inactivity::get_config(&env)
+    }
+
+    /// Apply the inactivity penalty to `owner`'s flexible account if the
+    /// account has been idle for longer than the configured period. Permissionless.
+    ///
+    /// Returns the penalty amount deducted (in token stroops). Emits a
+    /// `penalty_applied` event on success.
+    ///
+    /// Errors:
+    /// - `InactivityNotConfigured` — if [`set_inactivity_period`] was never called.
+    /// - `NotFound`                — if `owner` has no flexible account.
+    /// - `AccountNotInactive`      — if the account is still within the inactivity window.
+    /// - `InsufficientBalance`     — if the account balance is zero.
+    pub fn apply_inactivity_penalty(env: Env, owner: Address) -> Result<i128, Error> {
+        inactivity::apply_inactivity_penalty(&env, owner)
     }
 }
 

@@ -252,6 +252,27 @@ pub struct InsuranceClaimRecord {
     pub redeemed: bool,
 }
 
+/// Admin-configurable inactivity-penalty parameters.
+///
+/// An account is considered inactive when `env.ledger().timestamp()`
+/// exceeds `account.updated_at + period_seconds`. Calling
+/// `apply_inactivity_penalty` on such an account deducts `penalty_bps`
+/// basis points of the balance and routes it to the configured
+/// `penalty_recipient` (or the admin if none is set).
+///
+/// Stored as a single instance-storage entry under
+/// `DataKey::InactivityConfig`.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct InactivityConfig {
+    /// How long an account must be idle before it is considered inactive,
+    /// in seconds. Must be > 0.
+    pub period_seconds: u64,
+    /// Penalty rate applied to the idle balance, in basis points (1/100 of
+    /// a percent). Must be in `[1, 10_000]`.
+    pub penalty_bps: u32,
+}
+
 /// A point-in-time snapshot of an owner's flexible-account balance.
 ///
 /// Created by `take_snapshot` and read back by `get_snapshot`. Stores the
@@ -454,5 +475,13 @@ pub enum DataKey {
     /// Durability: persistent — one entry per owner, keyed by address.
     /// TTL: bumped on every read/write via `extend_persistent_ttl`.
     Snapshot(Address),
+
+    // --- Inactivity penalty (#705) ---
+    /// Admin-configured inactivity-penalty settings: `InactivityConfig`.
+    ///
+    /// Durability: instance — a single value read on every
+    /// `apply_inactivity_penalty` call. TTL: bumped alongside the rest of
+    /// instance storage.
+    InactivityConfig,
 }
 

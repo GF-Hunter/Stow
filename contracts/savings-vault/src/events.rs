@@ -137,6 +137,18 @@ pub const TOPIC_INSURANCE_CLAIM_APPROVED: &str = "insurance_claim_approved";
 /// Emitted when an insurance claim is redeemed.
 pub const TOPIC_INSURANCE_CLAIM_REDEEMED: &str = "insurance_claim_redeemed";
 
+// --- inactivity penalty (#705) --------------------------------------------
+/// Emitted at the end of a successful `set_inactivity_period` call.
+///
+/// Topics: `(Symbol("inactivity_configured"),)`
+/// Data:   `(caller: Address, period_seconds: u64, penalty_bps: u32, timestamp: u64)`
+pub const TOPIC_INACTIVITY_CONFIGURED: &str = "inactivity_configured";
+/// Emitted at the end of a successful `apply_inactivity_penalty` call.
+///
+/// Topics: `(Symbol("penalty_applied"), owner: Address)`
+/// Data:   `(owner: Address, penalty: i128, new_balance: i128, timestamp: u64)`
+pub const TOPIC_PENALTY_APPLIED: &str = "penalty_applied";
+
 // --- balance snapshot (#703) ----------------------------------------------
 /// Emitted at the end of a successful `take_snapshot` call.
 ///
