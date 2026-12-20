@@ -588,11 +588,7 @@ impl ChallengeContract {
     }
 
     /// Read a participant's milestone, if one is pinned (completed or not).
-    pub fn get_milestone(
-        env: Env,
-        challenge_id: u64,
-        participant: Address,
-    ) -> Option<Milestone> {
+    pub fn get_milestone(env: Env, challenge_id: u64, participant: Address) -> Option<Milestone> {
         milestones::get(&env, challenge_id, participant)
     }
 

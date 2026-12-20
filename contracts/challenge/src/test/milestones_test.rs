@@ -243,7 +243,10 @@ fn milestones_cannot_be_pinned_on_cancelled_or_closed_challenges() {
     c.end(done);
     c.client.settle(&done, &winner);
     c.client.settle(&done, &loser);
-    assert_eq!(c.client.get_challenge(&done).status, ChallengeStatus::Closed);
+    assert_eq!(
+        c.client.get_challenge(&done).status,
+        ChallengeStatus::Closed
+    );
     assert_eq!(
         c.client.try_add_milestone(&winner, &done, &3_000),
         Err(Ok(Error::ChallengeEnded))
@@ -407,15 +410,20 @@ fn milestones_complete_from_final_progress_until_the_challenge_closes() {
     c.end(id);
     assert!(c.client.complete_milestone(&winner, &id, &winner).completed);
     assert_eq!(
-        c.client.get_milestone(&id, &winner).unwrap().saved_at_completion,
+        c.client
+            .get_milestone(&id, &winner)
+            .unwrap()
+            .saved_at_completion,
         5_000
     );
 
     // Once every participant has settled, the milestone state is frozen.
     c.client.settle(&id, &winner);
     c.client.settle(&id, &loser);
-    assert_eq!(c.client.try_complete_milestone(&winner, &id, &winner),
-        Err(Ok(Error::ChallengeClosed)));
+    assert_eq!(
+        c.client.try_complete_milestone(&winner, &id, &winner),
+        Err(Ok(Error::ChallengeClosed))
+    );
 
     // The read still works, pinned milestone or not.
     assert!(c.client.get_milestone(&id, &winner).is_some());

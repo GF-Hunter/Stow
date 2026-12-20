@@ -55,9 +55,7 @@ pub fn add(
     match challenge.status {
         ChallengeStatus::Open => {}
         ChallengeStatus::Cancelled => return Err(Error::ChallengeAlreadyCancelled),
-        ChallengeStatus::Settling | ChallengeStatus::Closed => {
-            return Err(Error::ChallengeEnded)
-        }
+        ChallengeStatus::Settling | ChallengeStatus::Closed => return Err(Error::ChallengeEnded),
     }
     // A milestone tracks progress as it happens; once the deadline has
     // passed there is nothing left to check off.
