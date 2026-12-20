@@ -136,3 +136,39 @@ pub const TOPIC_INSURANCE_FUNDED: &str = "insurance_funded";
 pub const TOPIC_INSURANCE_CLAIM_APPROVED: &str = "insurance_claim_approved";
 /// Emitted when an insurance claim is redeemed.
 pub const TOPIC_INSURANCE_CLAIM_REDEEMED: &str = "insurance_claim_redeemed";
+
+// --- inactivity penalty (#705) --------------------------------------------
+/// Emitted at the end of a successful `set_inactivity_period` call.
+///
+/// Topics: `(Symbol("inactivity_configured"),)`
+/// Data:   `(caller: Address, period_seconds: u64, penalty_bps: u32, timestamp: u64)`
+pub const TOPIC_INACTIVITY_CONFIGURED: &str = "inactivity_configured";
+/// Emitted at the end of a successful `apply_inactivity_penalty` call.
+///
+/// Topics: `(Symbol("penalty_applied"), owner: Address)`
+/// Data:   `(owner: Address, penalty: i128, new_balance: i128, timestamp: u64)`
+pub const TOPIC_PENALTY_APPLIED: &str = "penalty_applied";
+
+// --- balance snapshot (#703) ----------------------------------------------
+/// Emitted at the end of a successful `take_snapshot` call.
+///
+/// Topics: `(Symbol("snapshot_taken"), owner: Address)`
+/// Data:   `(owner: Address, balance: i128, taken_at: u64)`
+pub const TOPIC_SNAPSHOT_TAKEN: &str = "snapshot_taken";
+/// Emitted at the end of a successful `get_snapshot` call.
+///
+/// Topics: `(Symbol("snapshot_queried"), owner: Address)`
+/// Data:   `(owner: Address, balance: i128, taken_at: u64)`
+pub const TOPIC_SNAPSHOT_QUERIED: &str = "snapshot_queried";
+
+// --- dust collection sweep (#704) -----------------------------------------
+/// Emitted at the end of a successful `set_dust_threshold` call.
+///
+/// Topics: `(Symbol("dust_threshold_set"),)`
+/// Data:   `(caller: Address, threshold: i128, recipient: Address, timestamp: u64)`
+pub const TOPIC_DUST_THRESHOLD_SET: &str = "dust_threshold_set";
+/// Emitted at the end of a successful `sweep_dust` call.
+///
+/// Topics: `(Symbol("dust_swept"), owner: Address)`
+/// Data:   `(owner: Address, amount: i128, recipient: Address, timestamp: u64)`
+pub const TOPIC_DUST_SWEPT: &str = "dust_swept";

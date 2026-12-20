@@ -17,6 +17,7 @@
 
 mod admin;
 mod delegation;
+mod dust;
 mod error;
 mod events;
 mod fees;
@@ -24,12 +25,14 @@ mod flexible;
 mod goal;
 mod group;
 mod group_split;
+mod inactivity;
 mod insurance;
 mod interest;
 mod limits;
 mod challenge;
 mod locked;
 pub mod rewards;
+mod snapshot;
 mod storage;
 mod timelock;
 mod types;
@@ -43,11 +46,23 @@ mod test;
 #[path = "test/limits_test.rs"]
 mod limits_test;
 
+#[cfg(test)]
+#[path = "test/snapshot_test.rs"]
+mod snapshot_test;
+
+#[cfg(test)]
+#[path = "test/inactivity_test.rs"]
+mod inactivity_test;
+
+#[cfg(test)]
+#[path = "test/dust_test.rs"]
+mod dust_test;
+
 use soroban_sdk::{contract, contractimpl, Address, BytesN, Env, Map, String};
 
 use crate::error::Error;
 use crate::types::{
-    CompoundFrequency, FlexibleAccount, Goal, Group, GroupLimits, InsuranceClaimRecord, InterestAccount,
+    BalanceSnapshot, CompoundFrequency, DustConfig, FlexibleAccount, Goal, Group, GroupLimits, InactivityConfig, InsuranceClaimRecord, InterestAccount,
     LockedPlan, Proposal, UpgradeProposal,
 };
 
@@ -535,6 +550,116 @@ impl SavingsVault {
     /// Read an insurance claim record.
     pub fn insurance_claim(env: Env, claimant: Address) -> Result<InsuranceClaimRecord, Error> {
         insurance::get_claim(&env, claimant)
+    }
+
+    // --- balance snapshot (#703) ------------------------------------------
+
+    /// Capture the caller's current flexible-account balance as a snapshot.
+    ///
+    /// - `owner.require_auth()`. Only the account owner can take their own
+    ///   snapshot.
+    /// - Errors `NotFound` if the owner has no flexible account yet.
+    /// - Overwrites any previously stored snapshot for the same owner.
+    /// - Emits a `snapshot_taken` event.
+    pub fn take_snapshot(env: Env, owner: Address) -> Result<(), Error> {
+        snapshot::take_snapshot(&env, owner)
+    }
+
+    /// Return the most recent snapshot taken for `owner`.
+    ///
+    /// - No auth required — snapshots are public read.
+    /// - Errors `SnapshotNotFound` if `take_snapshot` has never been called
+    ///   for this owner.
+    /// - Emits a `snapshot_queried` event.
+    pub fn get_snapshot(env: Env, owner: Address) -> Result<BalanceSnapshot, Error> {
+        snapshot::get_snapshot(&env, owner)
+    }
+
+    // --- inactivity penalty (#705) ----------------------------------------
+
+    /// Configure (or update) the inactivity-penalty settings. Admin-only.
+    ///
+    /// An account that has not been touched (deposited into or withdrawn from)
+    /// for longer than `period_seconds` seconds becomes eligible for a penalty.
+    /// When [`apply_inactivity_penalty`] is called on such an account,
+    /// `penalty_bps` basis points of the balance are deducted and sent to the
+    /// penalty recipient (admin if none is set). Emits an
+    /// `inactivity_configured` event.
+    ///
+    /// - `period_seconds` must be > 0.
+    /// - `penalty_bps` must be in `[1, 10_000]`.
+    pub fn set_inactivity_period(
+        env: Env,
+        caller: Address,
+        period_seconds: u64,
+        penalty_bps: u32,
+    ) -> Result<(), Error> {
+        inactivity::set_inactivity_period(&env, caller, period_seconds, penalty_bps)
+    }
+
+    /// Return the current inactivity-penalty configuration, or `None` if
+    /// [`set_inactivity_period`] has never been called.
+    pub fn inactivity_config(env: Env) -> Option<InactivityConfig> {
+        inactivity::get_config(&env)
+    }
+
+    /// Apply the inactivity penalty to `owner`'s flexible account if the
+    /// account has been idle for longer than the configured period. Permissionless.
+    ///
+    /// Returns the penalty amount deducted (in token stroops). Emits a
+    /// `penalty_applied` event on success.
+    ///
+    /// Errors:
+    /// - `InactivityNotConfigured` — if [`set_inactivity_period`] was never called.
+    /// - `NotFound`                — if `owner` has no flexible account.
+    /// - `AccountNotInactive`      — if the account is still within the inactivity window.
+    /// - `InsufficientBalance`     — if the account balance is zero.
+    pub fn apply_inactivity_penalty(env: Env, owner: Address) -> Result<i128, Error> {
+        inactivity::apply_inactivity_penalty(&env, owner)
+    }
+
+    // --- dust collection sweep (#704) -------------------------------------
+
+    /// Configure the dust threshold and sweep recipient. Admin-only.
+    ///
+    /// A flexible account whose balance is ≤ `threshold` (in token stroops)
+    /// qualifies as dust and may be swept by its owner via [`sweep_dust`].
+    /// Swept balances are transferred to `recipient`. A second call
+    /// overwrites the previous configuration.
+    ///
+    /// Errors:
+    /// - `Unauthorized`      — `caller` is not the current admin.
+    /// - `InvalidParameters` — `threshold` is 0 or negative.
+    /// Emits a `dust_threshold_set` event.
+    pub fn set_dust_threshold(
+        env: Env,
+        caller: Address,
+        threshold: i128,
+        recipient: Address,
+    ) -> Result<(), Error> {
+        dust::set_dust_threshold(&env, caller, threshold, recipient)
+    }
+
+    /// Return the current dust configuration, or `None` if
+    /// [`set_dust_threshold`] has never been called.
+    pub fn dust_config(env: Env) -> Option<DustConfig> {
+        dust::get_dust_config(&env)
+    }
+
+    /// Sweep the caller's flexible-account balance to the configured dust
+    /// recipient. `owner` must authorise the call.
+    ///
+    /// The entire balance is transferred and the account balance is zeroed.
+    /// Returns the swept amount in token stroops.
+    ///
+    /// Errors:
+    /// - `DustThresholdNotSet`       — [`set_dust_threshold`] has never been called.
+    /// - `NotFound`                  — `owner` has no flexible account.
+    /// - `InsufficientBalance`       — the account balance is zero.
+    /// - `BalanceAboveDustThreshold` — the balance exceeds the configured threshold.
+    /// Emits a `dust_swept` event.
+    pub fn sweep_dust(env: Env, owner: Address) -> Result<i128, Error> {
+        dust::sweep_dust(&env, owner)
     }
 }
 

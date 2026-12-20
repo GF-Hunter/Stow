@@ -252,6 +252,64 @@ pub struct InsuranceClaimRecord {
     pub redeemed: bool,
 }
 
+/// Admin-configurable inactivity-penalty parameters.
+///
+/// An account is considered inactive when `env.ledger().timestamp()`
+/// exceeds `account.updated_at + period_seconds`. Calling
+/// `apply_inactivity_penalty` on such an account deducts `penalty_bps`
+/// basis points of the balance and routes it to the configured
+/// `penalty_recipient` (or the admin if none is set).
+///
+/// Stored as a single instance-storage entry under
+/// `DataKey::InactivityConfig`.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct InactivityConfig {
+    /// How long an account must be idle before it is considered inactive,
+    /// in seconds. Must be > 0.
+    pub period_seconds: u64,
+    /// Penalty rate applied to the idle balance, in basis points (1/100 of
+    /// a percent). Must be in `[1, 10_000]`.
+    pub penalty_bps: u32,
+}
+
+/// Admin-configurable dust-sweep parameters.
+///
+/// Any flexible account whose balance is at or below `threshold` (in token
+/// stroops) is considered *dust* and can be swept to `recipient` by calling
+/// [`crate::dust::sweep_dust`]. The account owner must authorise the sweep.
+///
+/// Stored as a single instance-storage entry under `DataKey::DustConfig`.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct DustConfig {
+    /// Maximum balance, in token stroops, that qualifies as dust.
+    /// Must be > 0.
+    pub threshold: i128,
+    /// Address that receives swept dust balances.
+    pub recipient: Address,
+}
+
+/// A point-in-time snapshot of an owner's flexible-account balance.
+///
+/// Created by `take_snapshot` and read back by `get_snapshot`. Stores the
+/// balance as it stood at `taken_at` (ledger timestamp) so off-chain
+/// integrators and the owner can verify historical balances without an
+/// archive node query.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct BalanceSnapshot {
+    /// The account owner whose balance was captured.
+    pub owner: Address,
+    /// Balance in token stroops at the moment the snapshot was taken.
+    pub balance: i128,
+    /// Ledger timestamp (Unix seconds) when the snapshot was taken.
+    pub taken_at: u64,
+    /// Ledger sequence number when the snapshot was taken, for extra
+    /// on-chain verifiability.
+    pub ledger_sequence: u32,
+}
+
 /// Storage keys. One variant per logical record family.
 ///
 /// See `storage` module docs for the full storage model: durability
@@ -427,5 +485,27 @@ pub enum DataKey {
     /// Durability: persistent — kept out of the `Group` record so
     /// contributing does not grow it. TTL: bumped on every read/write.
     GroupContribution(u64, Address),
+
+    // --- Balance snapshot (#703) ---
+    /// Most recent `BalanceSnapshot` for an owner's flexible account.
+    ///
+    /// Durability: persistent — one entry per owner, keyed by address.
+    /// TTL: bumped on every read/write via `extend_persistent_ttl`.
+    Snapshot(Address),
+
+    // --- Inactivity penalty (#705) ---
+    /// Admin-configured inactivity-penalty settings: `InactivityConfig`.
+    ///
+    /// Durability: instance — a single value read on every
+    /// `apply_inactivity_penalty` call. TTL: bumped alongside the rest of
+    /// instance storage.
+    InactivityConfig,
+
+    // --- Dust collection sweep (#704) ---
+    /// Admin-configured dust threshold and sweep recipient: `DustConfig`.
+    ///
+    /// Durability: instance — a single value read on every `sweep_dust`
+    /// call. TTL: bumped alongside the rest of instance storage.
+    DustConfig,
 }
 

@@ -18,6 +18,7 @@ use soroban_sdk::contracterror;
 /// - 90-99: Time-based operations
 /// - 110-119: Storage & State
 /// - 120-129: Rewards
+/// - 130-139: Snapshot
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
 #[repr(u32)]
@@ -110,4 +111,22 @@ pub enum Error {
     InvalidRewardConfig = 121,
     /// No reward has accrued yet (nothing to claim).
     NoRewardAccrued = 122,
+
+    // --- Snapshot (130-139) ---
+    /// No balance snapshot has been taken for this owner yet.
+    SnapshotNotFound = 130,
+
+    // --- Inactivity penalty (140-149) ---
+    /// The account has been active within the configured inactivity period;
+    /// no penalty applies.
+    AccountNotInactive = 140,
+    /// No inactivity configuration has been set yet.
+    InactivityNotConfigured = 141,
+
+    // --- Dust collection sweep (150-159) ---
+    /// No dust threshold has been configured yet via `set_dust_threshold`.
+    DustThresholdNotSet = 150,
+    /// The account balance exceeds the configured dust threshold; it cannot
+    /// be swept as dust.
+    BalanceAboveDustThreshold = 151,
 }
